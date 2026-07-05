@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>항공기 배출물질 기온 편차 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800;900&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0e14;
+    --panel:#131b26;
+    --panel-raised:#1a2432;
+    --line:#253244;
+    --accent:#4fd8c4;
+    --accent-soft:#2e5c54;
+    --warm:#ff6b47;
+    --warm-bg:rgba(255,107,71,0.14);
+    --cool:#4a9eff;
+    --cool-bg:rgba(74,158,255,0.14);
+    --text:#e9eff3;
+    --text-dim:#8494a3;
+    --text-faint:#57646f;
+    --font-display:'Gothic A1','IBM Plex Sans KR',sans-serif;
+    --font-body:'IBM Plex Sans KR',sans-serif;
+    --font-mono:'IBM Plex Mono',monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    background-image:
+      radial-gradient(circle at 15% -10%, #17212f 0%, transparent 45%),
+      radial-gradient(circle at 95% 105%, #121a26 0%, transparent 45%);
+    background-attachment:fixed;
+    color:var(--text);
+    font-family:var(--font-body);
+    line-height:1.5;
+    min-height:100vh;
+    padding:28px 18px 60px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{max-width:1140px;margin:0 auto;}
+
+  /* ---------- Header ---------- */
+  .app-header{margin-bottom:22px;}
+  .header-top{
+    display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;
+    padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line);
+  }
+  .brand-mark{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:0.72rem;
+    letter-spacing:0.14em;color:var(--accent);text-transform:uppercase;}
+  .brand-mark svg{width:18px;height:18px;flex:none;}
+  .header-meta{font-family:var(--font-mono);font-size:0.68rem;color:var(--text-faint);letter-spacing:0.03em;}
+  .app-header h1{font-family:var(--font-display);font-weight:800;font-size:clamp(1.4rem,3.2vw,2.05rem);
+    margin:0 0 9px;letter-spacing:-0.01em;}
+  .header-desc{color:var(--text-dim);font-size:0.92rem;max-width:660px;margin:0;}
+
+  /* ---------- Panel layout ---------- */
+  .sim-panel{display:flex;flex-direction:column;gap:18px;margin-bottom:40px;padding-bottom:40px;border-bottom:1px solid var(--line);}
+  .sim-panel:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0;}
+  .viewport-grid{display:grid;grid-template-columns:1fr 300px;gap:16px;}
+  @media (max-width:780px){.viewport-grid{grid-template-columns:1fr;}}
+
+  /* ---------- Sky viewport ---------- */
+  .sky-viewport{
+    position:relative;overflow:hidden;height:260px;border-radius:12px;
+    border:1px solid var(--line);
+    background:linear-gradient(180deg,#16233a 0%,#213850 55%,#2f4d63 100%);
+  }
+  .sky-warm-overlay,.sky-cool-overlay{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease;pointer-events:none;}
+  .sky-warm-overlay{background:linear-gradient(180deg,#3b1a22 0%,#7c2f1f 55%,#bb4a22 100%);}
+  .sky-cool-overlay{background:linear-gradient(180deg,#0c2036 0%,#123a53 55%,#1d5a76 100%);}
+
+  .hud-corner{position:absolute;width:14px;height:14px;border:2px solid rgba(79,216,196,0.55);pointer-events:none;}
+  .hud-corner.tl{top:10px;left:10px;border-right:none;border-bottom:none;}
+  .hud-corner.tr{top:10px;right:10px;border-left:none;border-bottom:none;}
+  .hud-corner.bl{bottom:10px;left:10px;border-right:none;border-top:none;}
+  .hud-corner.br{bottom:10px;right:10px;border-left:none;border-top:none;}
+  .hud-readout{position:absolute;top:9px;left:32px;font-family:var(--font-mono);font-size:0.62rem;
+    letter-spacing:0.07em;color:rgba(79,216,196,0.8);pointer-events:none;}
+  .hud-horizon{position:absolute;left:0;right:0;top:64%;height:1px;background:rgba(79,216,196,0.16);pointer-events:none;}
+
+  .contrail-trail{
+    position:absolute;left:0;top:45%;transform:translateY(-50%);width:0;height:9px;
+    background:linear-gradient(90deg,transparent 0%,rgba(233,239,243,0.55) 18%,rgba(233,239,243,0.4) 100%);
+    filter:blur(2.5px);border-radius:999px;pointer-events:none;
+  }
+  .particle-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;}
+  .particle{position:absolute;border-radius:50%;opacity:0.9;
+    transition:transform 1.8s ease-out,opacity 1.8s ease-out;}
+
+  .plane{position:absolute;left:-60px;top:45%;transform:translateY(-50%);width:58px;height:26px;}
+  .plane svg{width:100%;height:100%;display:block;overflow:visible;}
+  .plane-body{fill:var(--text);}
+
+  /* ---------- Composition panel ---------- */
+  .composition-panel{
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;
+    height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:13px;
+    scrollbar-width:thin;scrollbar-color:var(--line) transparent;
+  }
+  .composition-panel::-webkit-scrollbar{width:6px;}
+  .composition-panel::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px;}
+  .composition-panel::-webkit-scrollbar-track{background:transparent;}
+
+  .panel-label{margin:0;font-family:var(--font-display);font-weight:700;font-size:0.92rem;
+    display:flex;flex-direction:column;gap:2px;}
+  .panel-label .subcode{font-family:var(--font-mono);font-weight:500;font-size:0.6rem;letter-spacing:0.1em;
+    color:var(--text-faint);text-transform:uppercase;}
+
+  .component-list{display:flex;flex-direction:column;gap:12px;}
+  .component-row{display:flex;flex-direction:column;gap:5px;}
+  .cr-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .cr-name{font-size:0.82rem;color:var(--text);}
+  .cr-name .formula{display:block;font-family:var(--font-mono);font-size:0.66rem;color:var(--text-faint);margin-top:1px;}
+  .cr-value{font-family:var(--font-mono);font-size:0.82rem;font-weight:600;white-space:nowrap;}
+  .cr-value.warm{color:var(--warm);}
+  .cr-value.cool{color:var(--cool);}
+  .cr-bar-track{height:5px;background:var(--panel-raised);border-radius:999px;overflow:hidden;}
+  .cr-bar-fill{height:100%;border-radius:999px;transition:width 0.6s ease;}
+  .cr-bar-fill.warm{background:var(--warm);}
+  .cr-bar-fill.cool{background:var(--cool);}
+  .cr-desc{font-size:0.72rem;color:var(--text-dim);line-height:1.4;margin:0;}
+
+  /* ---------- Control bar ---------- */
+  .control-bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
+  .run-btn{
+    appearance:none;cursor:pointer;border:none;border-radius:9px;padding:13px 26px;
+    background:var(--accent);color:#06181b;font-family:var(--font-display);font-weight:800;
+    font-size:0.94rem;letter-spacing:0.01em;transition:background 0.2s,transform 0.15s,opacity 0.2s;
+    box-shadow:0 0 0 1px rgba(79,216,196,0.3),0 10px 22px -10px rgba(79,216,196,0.6);
+  }
+  .run-btn:hover:not(:disabled){background:#71e6d4;transform:translateY(-1px);}
+  .run-btn:active:not(:disabled){transform:translateY(0);}
+  .run-btn:disabled{opacity:0.55;cursor:default;box-shadow:none;}
+  .run-btn:focus-visible{outline:2px solid var(--text);outline-offset:3px;}
+  .status-hint{font-size:0.75rem;color:var(--text-faint);font-family:var(--font-mono);letter-spacing:0.02em;}
+
+  /* ---------- Results ---------- */
+  .results-section{opacity:0;max-height:0;overflow:hidden;transition:opacity 0.5s ease,max-height 0.6s ease;}
+  .results-section.visible{opacity:1;max-height:1600px;}
+  .results-inner{display:flex;flex-direction:column;gap:18px;padding-top:2px;}
+
+  .summary-cards{display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;overflow:hidden;}
+  .temp-card{flex:1;padding:18px 20px;display:flex;flex-direction:column;gap:7px;min-width:0;}
+  .temp-card .tc-label{font-family:var(--font-mono);font-size:0.66rem;letter-spacing:0.09em;
+    color:var(--text-faint);text-transform:uppercase;}
+  .temp-card .tc-value{font-family:var(--font-mono);font-size:1.6rem;font-weight:600;}
+  .delta-badge{flex:0 0 auto;width:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:4px;background:var(--panel-raised);border-left:1px solid var(--line);border-right:1px solid var(--line);}
+  .delta-badge .db-arrow{font-size:1.05rem;color:var(--text-faint);}
+  .delta-badge .db-value{font-family:var(--font-mono);font-size:1.1rem;font-weight:700;}
+  .delta-badge.warm .db-value{color:var(--warm);}
+  .delta-badge.cool .db-value{color:var(--cool);}
+  .delta-badge .db-label{font-size:0.62rem;letter-spacing:0.08em;color:var(--text-faint);
+    font-family:var(--font-mono);text-transform:uppercase;}
+  @media (max-width:560px){
+    .summary-cards{flex-direction:column;}
+    .delta-badge{width:auto;border-left:none;border-right:none;border-top:1px solid var(--line);
+      border-bottom:1px solid var(--line);flex-direction:row;padding:10px;}
+  }
+
+  .chart-block,.table-block{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;}
+  .delta-chart{width:100%;height:auto;overflow:visible;}
+  .axis-line{stroke:var(--line);stroke-width:1;}
+  .grid-line{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3;opacity:0.7;}
+  .axis-label{fill:var(--text-faint);font-family:var(--font-mono);font-size:9px;}
+  .bar{fill:var(--text-dim);transition:y 1s cubic-bezier(.2,.8,.2,1),height 1s cubic-bezier(.2,.8,.2,1);}
+  .bar.warm{fill:var(--warm);}
+  .bar.cool{fill:var(--cool);}
+  .bar-value-label{fill:var(--text);font-family:var(--font-mono);font-size:12px;font-weight:600;
+    transition:y 1s ease,opacity 0.6s ease;}
+  .bar-cat-label{fill:var(--text-dim);font-family:var(--font-body);font-size:11px;}
+  .bar-cat-sub{fill:var(--text-faint);font-family:var(--font-mono);font-size:8px;letter-spacing:0.05em;}
+
+  .table-scroll{overflow-x:auto;}
+  .data-table{width:100%;border-collapse:collapse;font-size:0.83rem;min-width:460px;}
+  .data-table th{text-align:left;font-family:var(--font-mono);font-size:0.66rem;letter-spacing:0.07em;
+    text-transform:uppercase;color:var(--text-faint);font-weight:500;padding:0 10px 10px;border-bottom:1px solid var(--line);}
+  .data-table td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle;}
+  .data-table td.num{font-family:var(--font-mono);text-align:right;}
+  .formula-cell{font-family:var(--font-mono);font-size:0.68rem;color:var(--text-faint);margin-top:2px;}
+  .data-table tr.total-row td{border-top:1px solid var(--line);border-bottom:none;font-weight:700;padding-top:15px;}
+  .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:0.66rem;font-family:var(--font-mono);letter-spacing:0.02em;white-space:nowrap;}
+  .badge.warm{background:var(--warm-bg);color:var(--warm);}
+  .badge.cool{background:var(--cool-bg);color:var(--cool);}
+  .num.warm{color:var(--warm);}
+  .num.cool{color:var(--cool);}
+
+  /* ---------- Footer ---------- */
+  .app-footer{margin-top:30px;padding-top:16px;border-top:1px solid var(--line);}
+  .app-footer p{font-size:0.73rem;color:var(--text-faint);line-height:1.65;margin:0;}
+
+  /* ---------- Accessibility ---------- */
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important;}
+  }
+  @media (max-width:560px){
+    body{padding:20px 12px 44px;}
+    .sky-viewport{height:210px;}
+    .composition-panel{height:auto;max-height:280px;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="app-header">
+    <div class="header-top">
+      <span class="brand-mark">
+        <svg viewBox="-45 -20 90 40" xmlns="http://www.w3.org/2000/svg">
+          <ellipse class="plane-body" cx="0" cy="0" rx="30" ry="4"/>
+          <polygon class="plane-body" points="8,2 -8,2 -20,18 -12,18"/>
+          <polygon class="plane-body" points="8,-2 -8,-2 -20,-18 -12,-18"/>
+          <polygon class="plane-body" points="-18,2 -24,2 -30,11 -26,11"/>
+          <polygon class="plane-body" points="-18,-2 -24,-2 -30,-11 -26,-11"/>
+        </svg>
+        AVIATION CLIMATE LAB
+      </span>
+      <span class="header-meta">DATA · Lee et al. (2021), Atmospheric Environment</span>
+    </div>
+    <h1>항공기 배출물질 기온 편차 시뮬레이터</h1>
+    <p class="header-desc">전 세계 항공 산업의 온실기체·에어로졸 배출이 지구 기온에 미치는 영향을 성분별로 나누어 시뮬레이션합니다.</p>
+  </header>
+
+  <main id="app-main"></main>
+
+  <footer class="app-footer">
+    <p>※ 이 시뮬레이터는 교육 목적의 단순화 모델입니다. 복사강제력(ERF) 수치는 Lee et al.(2021, Atmospheric Environment)이 제시한 2018년 전 세계 항공 산업 누적 배출 기준값이며, 개별 항공편 1회의 실제 영향이 아닙니다. 비행 애니메이션은 전 세계 항공 산업 전체를 상징적으로 표현한 것입니다. 기온 편차는 단순화된 기후민감도 계수(λ≈0.8°C·W⁻¹·m²)를 적용해 환산한 참고용 추정치입니다.</p>
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var BASELINE_TEMP = 15.0;
+  var LAMBDA = 0.8;
+  var MAX_ABS_ERF = 57.4;
+
+  var COMPONENTS = {
+    co2:      { id:'co2',      name:'이산화탄소',        formula:'CO₂',            value:34.3,  desc:'연료 연소로 배출되며 대기 중 수백 년간 누적되는 대표 온실기체' },
+    h2o:      { id:'h2o',      name:'수증기',            formula:'H₂O',            value:2.0,   desc:'연료 연소의 직접 부산물로 상층 대기에서 적외선을 흡수' },
+    nox:      { id:'nox',      name:'질소산화물',        formula:'NOₓ',            value:17.5,  desc:'단기 오존 생성(온난화)과 장기 메탄 감소(냉각)의 순효과' },
+    contrail: { id:'contrail', name:'비행운·유발권운',   formula:'Contrail Cirrus',value:57.4,  desc:'그을음 입자에 얼음이 응결되어 형성, 항공 온난화의 최대 요인' },
+    sulfate:  { id:'sulfate',  name:'황산염 에어로졸',   formula:'SO₄²⁻',          value:-11.3, desc:'태양 복사를 산란시켜 지표를 냉각시키는 효과' },
+    soot:     { id:'soot',     name:'그을음 에어로졸',   formula:'Black Carbon',   value:1.0,   desc:'태양 복사를 흡수해 대기를 온난화, 비행운 형성의 핵심 응결핵' }
+  };
+
+  var PARTICLE_STYLE = {
+    co2:     { color:'#c9d3d8', size:7 },
+    h2o:     { color:'#dceaf5', size:6 },
+    nox:     { color:'#e8a662', size:5 },
+    sulfate: { color:'#d9dde2', size:6 },
+    soot:    { color:'#2b2f33', size:5 }
+  };
+
+  var MODES = {
+    ghg:{
+      label:'온실기체', subcode:'GREENHOUSE GAS',
+      compLabel:'온실기체 성분', compSub:'GHG COMPOSITION',
+      componentIds:['co2','h2o','nox','contrail'],
+      particleIds:['co2','h2o','nox'],
+      hasContrail:true
+    },
+    aerosol:{
+      label:'에어로졸', subcode:'AEROSOL',
+      compLabel:'에어로졸 성분', compSub:'AEROSOL COMPOSITION',
+      componentIds:['sulfate','soot'],
+      particleIds:['sulfate','soot'],
+      hasContrail:false
+    },
+    combined:{
+      label:'종합', subcode:'COMBINED',
+      compLabel:'전체 성분', compSub:'ALL COMPONENTS',
+      componentIds:['co2','h2o','nox','contrail','sulfate','soot'],
+      particleIds:['co2','h2o','nox','sulfate','soot'],
+      hasContrail:true
+    }
+  };
+
+  function fmtSigned(num, digits){
+    var s = Math.abs(num).toFixed(digits);
+    return (num >= 0 ? '+' : '-') + s;
+  }
+
+  function planeSVG(){
+    return '<svg viewBox="-45 -20 90 40" xmlns="http://www.w3.org/2000/svg">' +
+      '<ellipse class="plane-body" cx="0" cy="0" rx="30" ry="4"/>' +
+      '<polygon class="plane-body" points="8,2 -8,2 -20,18 -12,18"/>' +
+      '<polygon class="plane-body" points="8,-2 -8,-2 -20,-18 -12,-18"/>' +
+      '<polygon class="plane-body" points="-18,2 -24,2 -30,11 -26,11"/>' +
+      '<polygon class="plane-body" points="-18,-2 -24,-2 -30,-11 -26,-11"/>' +
+    '</svg>';
+  }
+
+  function componentRowHTML(id){
+    var c = COMPONENTS[id];
+    var warm = c.value >= 0;
+    var pct = Math.max(6, Math.min(100, Math.abs(c.value)/MAX_ABS_ERF*100));
+    return (
+      '<div class="component-row">' +
+        '<div class="cr-top">' +
+          '<span class="cr-name">'+c.name+'<span class="formula">'+c.formula+'</span></span>' +
+          '<span class="cr-value '+(warm?'warm':'cool')+'">'+fmtSigned(c.value,1)+'</span>' +
+        '</div>' +
+        '<div class="cr-bar-track"><div class="cr-bar-fill '+(warm?'warm':'cool')+'" style="width:'+pct+'%"></div></div>' +
+        '<p class="cr-desc">'+c.desc+'</p>' +
+      '</div>'
+    );
+  }
+
+  function panelHTML(modeKey){
+    var m = MODES[modeKey];
+    return (
+    '<section class="sim-panel" data-mode="'+modeKey+'">' +
+      '<h2 style="font-family:var(--font-display); font-size:1.25rem; margin:0 0 12px; color:var(--accent);">['+m.label+'] 시뮬레이션 시스템</h2>' +
+      '<div class="viewport-grid">' +
+        '<div class="sky-viewport">' +
+          '<div class="sky-warm-overlay"></div>' +
+          '<div class="sky-cool-overlay"></div>' +
+          '<div class="hud-horizon"></div>' +
+          '<div class="hud-corner tl"></div><div class="hud-corner tr"></div>' +
+          '<div class="hud-corner bl"></div><div class="hud-corner br"></div>' +
+          '<div class="hud-readout">CRUISE · FL360 / 11,000M</div>' +
+          (m.hasContrail ? '<div class="contrail-trail"></div>' : '') +
+          '<div class="particle-layer"></div>' +
+          '<div class="plane">'+planeSVG()+'</div>' +
+        '</div>' +
+        '<div class="composition-panel">' +
+          '<h3 class="panel-label">'+m.compLabel+'<span class="subcode">'+m.compSub+'</span></h3>' +
+          '<div class="component-list">' + m.componentIds.map(componentRowHTML).join('') + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="control-bar">' +
+        '<button class="run-btn" data-mode="'+modeKey+'" type="button">▶ 시뮬레이션 실행</button>' +
+        '<span class="status-hint">실행 시 Δ 기온 계산 · RUN TO CALCULATE Δ TEMPERATURE</span>' +
+      '</div>' +
+      '<div class="results-section">' +
+        '<div class="results-inner">' +
+          '<div class="summary-cards">' +
+            '<div class="temp-card before"><span class="tc-label">비행 전 · BEFORE</span><span class="tc-value">–</span></div>' +
+            '<div class="delta-badge"><span class="db-arrow">→</span><span class="db-value">–</span><span class="db-label">Δ TEMP</span></div>' +
+            '<div class="temp-card after"><span class="tc-label">비행 후 · AFTER</span><span class="tc-value">–</span></div>' +
+          '</div>' +
+          '<div class="chart-block">' +
+            '<h4 class="panel-label">기온 편차 비교<span class="subcode">Δ TEMPERATURE COMPARISON</span></h4>' +
+            '<svg class="delta-chart" viewBox="0 0 440 190"></svg>' +
+          '</div>' +
+          '<div class="table-block">' +
+            '<h4 class="panel-label">성분별 복사강제력 분석<span class="subcode">COMPONENT-LEVEL ERF BREAKDOWN</span></h4>' +
+            '<div class="table-scroll"><table class="data-table">' +
+              '<thead><tr><th>성분</th><th>ERF (mW/m²)</th><th>효과</th><th>기온 기여도</th></tr></thead>' +
+              '<tbody></tbody>' +
+            '</table></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</section>'
+    );
+  }
+
+  function calculate(modeKey){
+    var m = MODES[modeKey];
+    var components = m.componentIds.map(function(id){ return COMPONENTS[id]; });
+    var totalERF = components.reduce(function(s,c){ return s + c.value; }, 0);
+    var deltaT = (totalERF/1000) * LAMBDA;
+    var before = BASELINE_TEMP;
+    var after = BASELINE_TEMP + deltaT;
+    return { components:components, totalERF:totalERF, deltaT:deltaT, before:before, after:after };
+  }
+
+  function spawnParticle(viewport, plane, layer, particleIds){
+    var planeRect = plane.getBoundingClientRect();
+    var vpRect = viewport.getBoundingClientRect();
+    if (planeRect.width === 0) return;
+    var x = planeRect.left - vpRect.left + planeRect.width*0.18;
+    var y = planeRect.top - vpRect.top + planeRect.height/2;
+
+    var id = particleIds[Math.floor(Math.random()*particleIds.length)];
+    var style = PARTICLE_STYLE[id];
+    var el = document.createElement('span');
+    el.className = 'particle';
+    var size = style.size + Math.random()*2;
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+    el.style.left = x+'px';
+    el.style.top = (y + (Math.random()*16-8))+'px';
+    el.style.background = style.color;
+    layer.appendChild(el);
+
+    requestAnimationFrame(function(){
+      el.style.transform = 'translate('+(-26-Math.random()*26)+'px, '+(Math.random()*34-17)+'px) scale(1.5)';
+      el.style.opacity = '0';
+    });
+    setTimeout(function(){ if (el.parentNode) el.parentNode.removeChild(el); }, 1900);
+  }
+
+  function renderChart(svg, before, after, warm){
+    var min = Math.min(before, after);
+    var max = Math.max(before, after);
+    var range = Math.max(max-min, 0.0001);
+    var pad = range*0.9;
+    var axisMin = min-pad;
+    var axisMax = max+pad;
+    var chartTop=24, chartH=110, chartLeft=64, chartRight=420;
+    var baseline = chartTop+chartH;
+
+    function yFor(v){ return chartTop + chartH - ((v-axisMin)/(axisMax-axisMin))*chartH; }
+
+    var barW = 76;
+    var beforeX = 130, afterX = 280;
+    var beforeYFinal = yFor(before), afterYFinal = yFor(after);
+    var ticks = [axisMin+pad*0.15, (axisMin+axisMax)/2, axisMax-pad*0.15];
+
+    var html = '';
+    ticks.forEach(function(v){
+      html += '<line x1="'+chartLeft+'" y1="'+yFor(v)+'" x2="'+chartRight+'" y2="'+yFor(v)+'" class="grid-line"/>';
+      html += '<text x="'+(chartLeft-8)+'" y="'+(yFor(v)+3)+'" class="axis-label" text-anchor="end">'+v.toFixed(3)+'</text>';
+    });
+    html += '<line x1="'+chartLeft+'" y1="'+(chartTop-6)+'" x2="'+chartLeft+'" y2="'+baseline+'" class="axis-line"/>';
+    html += '<rect class="bar bar-before" x="'+beforeX+'" y="'+baseline+'" width="'+barW+'" height="0"></rect>';
+    html += '<text class="bar-value-label lbl-before" x="'+(beforeX+barW/2)+'" y="'+(baseline-8)+'" text-anchor="middle" opacity="0">'+before.toFixed(3)+'</text>';
+    html += '<text x="'+(beforeX+barW/2)+'" y="'+(baseline+18)+'" class="bar-cat-label" text-anchor="middle">비행 전</text>';
+    html += '<text x="'+(beforeX+barW/2)+'" y="'+(baseline+31)+'" class="bar-cat-sub" text-anchor="middle">BEFORE</text>';
+    html += '<rect class="bar bar-after" x="'+afterX+'" y="'+baseline+'" width="'+barW+'" height="0"></rect>';
+    html += '<text class="bar-value-label lbl-after" x="'+(afterX+barW/2)+'" y="'+(baseline-8)+'" text-anchor="middle" opacity="0">'+after.toFixed(3)+'</text>';
+    html += '<text x="'+(afterX+barW/2)+'" y="'+(baseline+18)+'" class="bar-cat-label" text-anchor="middle">비행 후</text>';
+    html += '<text x="'+(afterX+barW/2)+'" y="'+(baseline+31)+'" class="bar-cat-sub" text-anchor="middle">AFTER</text>';
+    svg.innerHTML = html;
+
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        var bBefore = svg.querySelector('.bar-before');
+        var bAfter = svg.querySelector('.bar-after');
+        bBefore.setAttribute('y', beforeYFinal);
+        bBefore.setAttribute('height', Math.max(0,baseline-beforeYFinal));
+        bAfter.setAttribute('y', afterYFinal);
+        bAfter.setAttribute('height', Math.max(0,baseline-afterYFinal));
+        bAfter.classList.add(warm?'warm':'cool');
+        var lblBefore = svg.querySelector('.lbl-before');
+        lblBefore.setAttribute('y', beforeYFinal-8);
+        lblBefore.setAttribute('opacity','1');
+        var lblAfter = svg.querySelector('.lbl-after');
+        lblAfter.setAttribute('y', afterYFinal-8);
+        lblAfter.setAttribute('opacity','1');
+      });
+    });
+  }
+
+  function renderResults(panel, results){
+    var components = results.components, totalERF = results.totalERF, deltaT = results.deltaT,
+        before = results.before, after = results.after;
+    var warm = deltaT >= 0;
+
+    var warmOverlay = panel.querySelector('.sky-warm-overlay');
+    var coolOverlay = panel.querySelector('.sky-cool-overlay');
+    var intensity = Math.min(1, Math.abs(deltaT)/0.095);
+    if (warm){ warmOverlay.style.opacity = (0.3+intensity*0.45).toFixed(2); coolOverlay.style.opacity = 0; }
+    else { coolOverlay.style.opacity = (0.3+intensity*0.45).toFixed(2); warmOverlay.style.opacity = 0; }
+
+    panel.querySelector('.temp-card.before .tc-value').textContent = before.toFixed(3)+'°C';
+    panel.querySelector('.temp-card.after .tc-value').textContent = after.toFixed(3)+'°C';
+    var badge = panel.querySelector('.delta-badge');
+    badge.querySelector('.db-value').textContent = fmtSigned(deltaT,3)+'°C';
+    badge.classList.toggle('warm', warm);
+    badge.classList.toggle('cool', !warm);
+
+    renderChart(panel.querySelector('.delta-chart'), before, after, warm);
+
+    var rows = components.map(function(c){
+      var cdt = (c.value/1000)*LAMBDA;
+      var w = c.value >= 0;
+      return (
+        '<tr><td>'+c.name+'<div class="formula-cell">'+c.formula+'</div></td>' +
+        '<td class="num">'+fmtSigned(c.value,1)+'</td>' +
+        '<td><span class="badge '+(w?'warm':'cool')+'">'+(w?'온난화':'냉각')+'</span></td>' +
+        '<td class="num '+(w?'warm':'cool')+'">'+fmtSigned(cdt,3)+'°C</td></tr>'
+      );
+    }).join('');
+    rows += (
+      '<tr class="total-row"><td>합계 · TOTAL</td>' +
+      '<td class="num">'+fmtSigned(totalERF,1)+'</td>' +
+      '<td><span class="badge '+(warm?'warm':'cool')+'">'+(warm?'순 온난화':'순 냉각')+'</span></td>' +
+      '<td class="num '+(warm?'warm':'cool')+'">'+fmtSigned(deltaT,3)+'°C</td></tr>'
+    );
+    panel.querySelector('.data-table tbody').innerHTML = rows;
+
+    panel.querySelector('.results-section').classList.add('visible');
+  }
+
+  function runSimulation(modeKey){
+    var panel = document.querySelector('.sim-panel[data-mode="'+modeKey+'"]');
+    if (!panel) return;
+    var plane = panel.querySelector('.plane');
+    var viewport = panel.querySelector('.sky-viewport');
+    var particleLayer = panel.querySelector('.particle-layer');
+    var trail = panel.querySelector('.contrail-trail');
+    var runBtn = panel.querySelector('.run-btn');
+    var statusHint = panel.querySelector('.status-hint');
+
+    if (runBtn.disabled) return;
+    runBtn.disabled = true;
+    runBtn.textContent = '시뮬레이션 진행 중…';
+    if (statusHint) statusHint.textContent = '비행 진행 중 · FLIGHT IN PROGRESS';
+
+    particleLayer.innerHTML = '';
+    panel.querySelector('.sky-warm-overlay').style.opacity = 0;
+    panel.querySelector('.sky-cool-overlay').style.opacity = 0;
+    panel.querySelector('.results-section').classList.remove('visible');
+
+    if (trail){ trail.style.transition = 'none'; trail.style.width = '0%'; }
+    plane.style.transition = 'none';
+    plane.style.left = '-60px';
+    void plane.offsetWidth;
+
+    var FLIGHT_MS = 3200;
+
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        plane.style.transition = 'left '+FLIGHT_MS+'ms linear';
+        plane.style.left = 'calc(100% + 60px)';
+        if (trail){
+          trail.style.transition = 'width '+FLIGHT_MS+'ms linear';
+          trail.style.width = '100%';
+        }
+      });
+    });
+
+    var particleIds = MODES[modeKey].particleIds;
+    var spawnTimer = setInterval(function(){
+      spawnParticle(viewport, plane, particleLayer, particleIds);
+    }, 110);
+    setTimeout(function(){ clearInterval(spawnTimer); }, FLIGHT_MS - 150);
+
+    setTimeout(function(){
+      var results = calculate(modeKey);
+      renderResults(panel, results);
+      runBtn.disabled = false;
+      runBtn.textContent = '▶ 시뮬레이션 실행';
+      if (statusHint) statusHint.textContent = '실행 시 Δ 기온 계산 · RUN TO CALCULATE Δ TEMPERATURE';
+    }, FLIGHT_MS + 300);
+  }
+
+  function init(){
+    // 모든 모드의 시뮬레이션 패널을 한 번에 다 렌더링합니다.
+    document.getElementById('app-main').innerHTML = Object.keys(MODES).map(panelHTML).join('');
+
+    document.getElementById('app-main').addEventListener('click', function(e){
+      var btn = e.target.closest('.run-btn');
+      if (btn && !btn.disabled) runSimulation(btn.dataset.mode);
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
